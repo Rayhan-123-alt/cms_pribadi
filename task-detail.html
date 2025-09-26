@@ -1,0 +1,334 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Task Details & Notes</title>
+  
+  <!-- Tailwind CSS CDN (dev version, fine for testing) -->
+  <script src="https://cdn.tailwindcss.com"></script>
+
+  <!-- SweetAlert2 CSS
+  <link href="https://cdn.jsdelivr.net/npm/sweetalert2@11/dist/sweetalert2.min.css" rel="stylesheet" /> -->
+
+  <style>
+    body {
+      background-color: #f9fafb;
+    }
+  </style>
+</head>
+<body class="min-h-screen flex flex-col">
+
+  <header class="bg-white shadow p-4 flex justify-between items-center">
+  <div>
+    <h1 class="text-2xl font-bold text-gray-800">Task Details & Notes</h1>
+    <p class="text-gray-600 mt-1">Manage detailed notes for your task</p>
+  </div>
+  <a href="/"
+     class="px-4 py-2 bg-gray-200 text-gray-700 rounded hover:bg-gray-300 text-sm">
+    ← Back
+  </a>
+</header>
+
+
+  <main class="flex-grow w-full px-4 md:px-8 lg:px-16 py-6">
+    <section id="taskDetails" class="bg-white rounded-lg shadow p-6 mb-8">
+      <h2 class="text-xl font-semibold mb-4" id="taskTitle">Loading task...</h2>
+      <p id="taskDescription" class="mb-2 text-gray-700"></p>
+      <p id="taskDueDate" class="text-sm text-gray-500 mb-4"></p>
+      <div class="flex gap-3 text-xs flex-wrap mb-4" id="taskBadges"></div>
+    </section>
+
+    <section class="bg-white rounded-lg shadow p-6">
+      <h3 class="text-lg font-semibold mb-4">Notes</h3>
+      
+      <form id="noteForm" class="mb-6">
+        <input type="hidden" id="noteId" />
+        <textarea
+  id="noteContent"
+  rows="12"
+  class="w-full border border-gray-300 rounded p-3 focus:outline-none focus:ring-2 focus:ring-blue-500 font-mono resize-y"
+  placeholder="Paste your code or write notes here..."
+  required
+></textarea>
+
+        <div class="flex justify-end gap-3 mt-3">
+          <button
+            type="button"
+            id="cancelNote"
+            class="px-4 py-2 bg-gray-200 rounded hover:bg-gray-300 text-gray-700"
+          >
+            Cancel
+          </button>
+          <button
+            type="submit"
+            class="px-4 py-2 bg-blue-600 rounded text-white hover:bg-blue-700"
+          >
+            Save Note
+          </button>
+        </div>
+      </form>
+
+      <div id="notesList" class="space-y-4">
+        <!-- Notes will appear here -->
+      </div>
+    </section>
+  </main>
+
+  <footer class="bg-white text-center p-4 text-gray-500 text-sm">
+    Task Management System
+  </footer>
+
+  <!-- SweetAlert2 JS -->
+  <script src="https://cdn.jsdelivr.net/npm/sweetalert2@11"></script>
+
+  <!-- Supabase JS (hanya sekali, cukup di sini) -->
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+
+  <script>
+    // Supabase Config - ganti dengan config kamu
+    const SUPABASE_URL = 'https://gmrlksfiexjpobgbtqum.supabase.co';
+    const SUPABASE_ANON_KEY =
+      'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Imdtcmxrc2ZpZXhqcG9iZ2J0cXVtIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NTgxMTM0NDEsImV4cCI6MjA3MzY4OTQ0MX0.WrWKcaFvG6xHj2MWD7JgsHkFzJH9zBsQpwk2EQcyfhw';
+
+    // Init Supabase client
+    const supabaseClient = supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+
+    // DOM Elements
+    const taskTitleEl = document.getElementById('taskTitle');
+    const taskDescriptionEl = document.getElementById('taskDescription');
+    const taskDueDateEl = document.getElementById('taskDueDate');
+    const taskBadgesEl = document.getElementById('taskBadges');
+    const notesListEl = document.getElementById('notesList');
+    const noteForm = document.getElementById('noteForm');
+    const noteContent = document.getElementById('noteContent');
+    const noteIdInput = document.getElementById('noteId');
+    const cancelNoteBtn = document.getElementById('cancelNote');
+
+    // Ambil taskId dari query param URL ?id=...
+    const urlParams = new URLSearchParams(window.location.search);
+    const taskId = urlParams.get('id');
+
+    if (!taskId) {
+      Swal.fire('Error', 'Task ID not provided in URL', 'error').then(() => {
+        window.location.href = '/'; // redirect ke home/dashboard
+      });
+    }
+
+    // Load task info dan notes
+    async function loadTask() {
+      const { data: task, error } = await supabaseClient
+        .from('tasks')
+        .select('*')
+        .eq('id', taskId)
+        .single();
+
+      if (error) {
+        Swal.fire('Error', `Task not found: ${error.message}`, 'error');
+        return;
+      }
+
+      taskTitleEl.textContent = task.title;
+      taskDescriptionEl.textContent = task.description || 'No description';
+      const dueDateText = task.due_date
+        ? new Date(task.due_date).toLocaleDateString()
+        : 'No due date';
+      taskDueDateEl.textContent = `Due Date: ${dueDateText}`;
+
+      // Badges: STATUS and PRIORITY uppercase
+      const statusColor = getStatusColor(task.status);
+      const priorityColor = getPriorityColor(task.priority);
+
+      taskBadgesEl.innerHTML = `
+        <span class="inline-flex px-2 py-1 rounded-full text-xs font-semibold bg-${statusColor}-100 text-${statusColor}-800 uppercase">
+          ${task.status.replace('_', ' ')}
+        </span>
+        <span class="inline-flex px-2 py-1 rounded-full text-xs font-semibold bg-${priorityColor}-100 text-${priorityColor}-800 uppercase">
+          ${task.priority}
+        </span>
+      `;
+    }
+
+    async function loadNotes() {
+      const { data: notes, error } = await supabaseClient
+        .from('task_notes')
+        .select('*')
+        .eq('task_id', taskId)
+        .order('created_at', { ascending: false });
+
+      if (error) {
+        Swal.fire('Error', `Failed to load notes: ${error.message}`, 'error');
+        return;
+      }
+
+      if (!notes.length) {
+        notesListEl.innerHTML = `<p class="text-center text-gray-500">No notes yet. Add one above!</p>`;
+        return;
+      }
+
+      notesListEl.innerHTML = '';
+
+      notes.forEach((note) => {
+        const noteEl = document.createElement('div');
+        noteEl.className =
+          'bg-gray-50 border border-gray-300 rounded p-4 shadow-sm flex flex-col md:flex-row justify-between items-start md:items-center gap-3';
+
+        // Format created_at
+        const createdAt = new Date(note.created_at);
+        const createdAtStr = createdAt.toLocaleString();
+
+        noteEl.innerHTML = `
+          <div class="flex-grow whitespace-pre-wrap text-gray-800">${escapeHtml(
+            note.content
+          )}</div>
+          <div class="text-xs text-gray-500 whitespace-nowrap">${createdAtStr}</div>
+          <div class="flex gap-2">
+            <button
+              onclick="editNote('${note.id}')"
+              class="px-3 py-1 text-sm bg-blue-100 text-blue-700 rounded hover:bg-blue-200"
+              aria-label="Edit note"
+              title="Edit note"
+            >
+              Edit
+            </button>
+            <button
+              onclick="deleteNote('${note.id}')"
+              class="px-3 py-1 text-sm bg-red-100 text-red-700 rounded hover:bg-red-200"
+              aria-label="Delete note"
+              title="Delete note"
+            >
+              Delete
+            </button>
+          </div>
+        `;
+
+        notesListEl.appendChild(noteEl);
+      });
+    }
+
+    // Save note (create/update)
+    noteForm.addEventListener('submit', async (e) => {
+      e.preventDefault();
+
+      const content = noteContent.value.trim();
+      if (!content) {
+        Swal.fire('Validation', 'Note content cannot be empty.', 'warning');
+        return;
+      }
+
+      const noteId = noteIdInput.value;
+      let result;
+
+      if (noteId) {
+        // update
+        result = await supabaseClient
+          .from('task_notes')
+          .update({ content })
+          .eq('id', noteId);
+      } else {
+        // insert
+        result = await supabaseClient
+          .from('task_notes')
+          .insert([{ task_id: taskId, content }]);
+      }
+
+      if (result.error) {
+        Swal.fire('Error', `Failed to save note: ${result.error.message}`, 'error');
+        return;
+      }
+
+      Swal.fire('Success', 'Note saved successfully!', 'success');
+      noteContent.value = '';
+      noteIdInput.value = '';
+      loadNotes();
+    });
+
+    cancelNoteBtn.addEventListener('click', () => {
+      noteContent.value = '';
+      noteIdInput.value = '';
+    });
+
+    // Edit note
+    window.editNote = async (id) => {
+      const { data: note, error } = await supabaseClient
+        .from('task_notes')
+        .select('*')
+        .eq('id', id)
+        .single();
+
+      if (error) {
+        Swal.fire('Error', `Failed to load note: ${error.message}`, 'error');
+        return;
+      }
+
+      noteContent.value = note.content;
+      noteIdInput.value = note.id;
+      noteContent.focus();
+    };
+
+    // Delete note with confirmation
+    window.deleteNote = async (id) => {
+      const result = await Swal.fire({
+        title: 'Delete this note?',
+        icon: 'warning',
+        showCancelButton: true,
+        confirmButtonText: 'Yes, delete it',
+        cancelButtonText: 'Cancel',
+      });
+
+      if (result.isConfirmed) {
+        const { error } = await supabaseClient.from('task_notes').delete().eq('id', id);
+
+        if (error) {
+          Swal.fire('Error', `Failed to delete note: ${error.message}`, 'error');
+          return;
+        }
+
+        Swal.fire('Deleted!', 'Note has been deleted.', 'success');
+        loadNotes();
+      }
+    };
+
+    // Helpers for Tailwind colors
+    function getStatusColor(status) {
+      switch (status) {
+        case 'pending':
+          return 'yellow';
+        case 'in_progress':
+          return 'blue';
+        case 'completed':
+          return 'green';
+        default:
+          return 'gray';
+      }
+    }
+
+    function getPriorityColor(priority) {
+      switch (priority) {
+        case 'low':
+          return 'green';
+        case 'medium':
+          return 'yellow';
+        case 'high':
+          return 'red';
+        default:
+          return 'gray';
+      }
+    }
+
+    // Escape HTML to avoid XSS in notes content display
+    function escapeHtml(text) {
+      return text
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#039;');
+    }
+
+    // Load everything
+    loadTask();
+    loadNotes();
+  </script>
+</body>
+</html>
