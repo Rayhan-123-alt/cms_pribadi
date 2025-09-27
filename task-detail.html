@@ -24,7 +24,7 @@
     <h1 class="text-2xl font-bold text-gray-800">Task Details & Notes</h1>
     <p class="text-gray-600 mt-1">Manage detailed notes for your task</p>
   </div>
-  <a href="/"
+  <a href="index.html"
      class="px-4 py-2 bg-gray-200 text-gray-700 rounded hover:bg-gray-300 text-sm">
     ← Back
   </a>
@@ -178,29 +178,43 @@
         const createdAtStr = createdAt.toLocaleString();
 
         noteEl.innerHTML = `
-          <div class="flex-grow whitespace-pre-wrap text-gray-800">${escapeHtml(
-            note.content
-          )}</div>
-          <div class="text-xs text-gray-500 whitespace-nowrap">${createdAtStr}</div>
-          <div class="flex gap-2">
-            <button
-              onclick="editNote('${note.id}')"
-              class="px-3 py-1 text-sm bg-blue-100 text-blue-700 rounded hover:bg-blue-200"
-              aria-label="Edit note"
-              title="Edit note"
-            >
-              Edit
-            </button>
-            <button
-              onclick="deleteNote('${note.id}')"
-              class="px-3 py-1 text-sm bg-red-100 text-red-700 rounded hover:bg-red-200"
-              aria-label="Delete note"
-              title="Delete note"
-            >
-              Delete
-            </button>
-          </div>
-        `;
+  <div class="flex-grow whitespace-pre-wrap break-all text-gray-800">
+    ${escapeHtml(note.content)}
+  </div>
+  <div class="w-full flex justify-between items-center gap-4 flex-wrap md:flex-nowrap">
+    <div class="text-xs text-gray-500 whitespace-nowrap">${createdAtStr}</div>
+    <div class="flex gap-2">
+      <button
+        onclick="editNote('${note.id}')"
+        class="px-3 py-1 text-sm bg-blue-100 text-blue-700 rounded hover:bg-blue-200"
+        title="Edit note"
+      >
+        Edit
+      </button>
+      <button
+        onclick="deleteNote('${note.id}')"
+        class="px-3 py-1 text-sm bg-red-100 text-red-700 rounded hover:bg-red-200"
+        title="Delete note"
+      >
+        Delete
+      </button>
+      <button
+        onclick="copyNoteContent('${note.id}')"
+        class="px-3 py-1 text-sm bg-gray-100 text-gray-700 rounded hover:bg-gray-200"
+        title="Copy note"
+      >
+        Copy
+      </button>
+      <button
+        onclick="downloadNoteContent('${note.id}')"
+        class="px-3 py-1 text-sm bg-green-100 text-green-700 rounded hover:bg-green-200"
+        title="Download note"
+      >
+        Download
+      </button>
+    </div>
+  </div>
+`;
 
         notesListEl.appendChild(noteEl);
       });
@@ -288,6 +302,53 @@
         loadNotes();
       }
     };
+
+    // Copy note content
+window.copyNoteContent = async (id) => {
+  const { data: note, error } = await supabaseClient
+    .from('task_notes')
+    .select('content')
+    .eq('id', id)
+    .single();
+
+  if (error) {
+    Swal.fire('Error', 'Failed to fetch note content.', 'error');
+    return;
+  }
+
+  try {
+    await navigator.clipboard.writeText(note.content);
+    Swal.fire('Copied!', 'Note content copied to clipboard.', 'success');
+  } catch (err) {
+    Swal.fire('Error', 'Failed to copy content.', 'error');
+  }
+};
+
+// Download note content as .txt
+window.downloadNoteContent = async (id) => {
+  const { data: note, error } = await supabaseClient
+    .from('task_notes')
+    .select('content')
+    .eq('id', id)
+    .single();
+
+  if (error) {
+    Swal.fire('Error', 'Failed to fetch note content.', 'error');
+    return;
+  }
+
+  const blob = new Blob([note.content], { type: 'text/plain;charset=utf-8' });
+  const url = URL.createObjectURL(blob);
+
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = `note-${id}.txt`;
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  URL.revokeObjectURL(url);
+};
+
 
     // Helpers for Tailwind colors
     function getStatusColor(status) {
